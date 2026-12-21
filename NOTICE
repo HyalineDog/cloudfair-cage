@@ -39,3 +39,6 @@ changes used for the bundled components.
 
 The NOTICE of Lima is reproduced in THIRD_PARTY_LICENSES, as section 4(d) of
 the Apache License 2.0 asks.
+
+Cloud Fair Cage is a modified version of Claude Cage maintained by Cloud Fair
+(https://cloudfair.stream). Modifications are under the same MIT license.
