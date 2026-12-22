@@ -1,0 +1,68 @@
+# Cloud Fair Cage：手动发布。用三平台 CI 同样的流程打出未签名的 Windows 安装程序和
+# 免费签名（ad-hoc）的 macOS Cage.app 压缩包，发到本仓库的 Release。
+# 平台服务器用只读令牌从最新 Release 取安装包，再发给用户的连接器。
+name: Cloud Fair release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cloudfair-release
+  cancel-in-progress: false
+jobs:
+  windows:
+    uses: ./.github/workflows/windows-build.yml
+    with:
+      ref: ${{ github.sha }}
+      release: false
+      artifact_name: cf-windows
+  macos:
+    uses: ./.github/workflows/macos-build.yml
+    with:
+      ref: ${{ github.sha }}
+      release: false
+      artifact_name: cf-macos-arm64
+  macos-intel:
+    uses: ./.github/workflows/macos-intel-build.yml
+    with:
+      ref: ${{ github.sha }}
+      artifact_name: cf-macos-amd64
+  publish:
+    needs: [windows, macos, macos-intel]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/artifacts
+          pattern: cf-*
+      - name: Collect the installers and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACTS: ${{ runner.temp }}/artifacts
+          RUN_NUMBER: ${{ github.run_number }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(tr -d '\r\n' < VERSION)
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          win=$(find "$ARTIFACTS" -path '*cf-windows-windows-2025*' -name "Cage-$version-windows-amd64-setup-unsigned.exe" -print -quit)
+          arm=$(find "$ARTIFACTS" -name "Cage-$version-macos-arm64-test.tar.gz" -print -quit)
+          intel=$(find "$ARTIFACTS" -name "Cage-$version-macos-amd64-test.tar.gz" -print -quit)
+          for f in "$win" "$arm" "$intel"; do
+            [[ -n "$f" && -s "$f" ]] || { echo "missing installer for $version" >&2; find "$ARTIFACTS" -type f >&2; exit 1; }
+            cp "$f" "$out/"
+          done
+          (cd "$out" && sha256sum -- * > SHA256SUMS)
+          tag="v$version-cf.$RUN_NUMBER"
+          gh release create "$tag" --repo "$REPO" --target "$SHA" --title "Cloud Fair Cage $version（第 $RUN_NUMBER 次构建）" \
+            --notes "基于 Claude Cage $version 的 Cloud Fair 版本。Windows 安装程序未签名，macOS 为免费签名（ad-hoc）的 Cage.app。" \
+            "$out"/*
