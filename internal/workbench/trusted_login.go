@@ -39,25 +39,32 @@ func (s *Server) localTrustedLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer finish()
-	if in.Action == "create" {
-		jsonReply(w, desktopclient.TrustedLoginReply{Error: "请先注册 Cage 用户名和密码，再开始安装"})
-		return
-	}
-	base, err := os.UserConfigDir()
-	if runtime.GOOS == "windows" {
-		base = os.Getenv("LOCALAPPDATA")
-	}
-	if !filepath.IsAbs(base) {
-		err = errors.New("无法确定本机系统用户配置目录")
-	}
+	// Cloud Fair Cage：首次打开直接建免密码的本机工作区，不再要求先注册用户名和密码。
+	// macOS 客机仍由 MacOSAccountGate 在安装前要求设置账密。
+	devices, err := trustedDevicesDir()
 	if err == nil {
-		err = s.account.trustedLogin(in.Action, in.Password, filepath.Join(base, "Cage", "trusted-local"))
+		err = s.account.trustedLogin(in.Action, in.Password, devices)
 	}
 	reply := desktopclient.TrustedLoginReply{}
 	if err != nil {
 		reply.Error = err.Error()
 	}
 	jsonReply(w, reply)
+}
+
+// trustedDevicesDir 是当前系统用户保存本机工作区信任凭据的目录
+func trustedDevicesDir() (string, error) {
+	base, err := os.UserConfigDir()
+	if runtime.GOOS == "windows" {
+		base = os.Getenv("LOCALAPPDATA")
+	}
+	if !filepath.IsAbs(base) {
+		return "", errors.New("无法确定本机系统用户配置目录")
+	}
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "Cage", "trusted-local"), nil
 }
 
 func (a *localAccount) trustedLogin(action, password, devices string) error {

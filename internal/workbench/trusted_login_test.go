@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -247,19 +246,9 @@ func TestTrustedLocalDesktopEntryAndWorkload(t *testing.T) {
 	d.Active = &desktopclient.DesktopTarget{Id: d.Generation, Mode: "local", Ctx: life, Session: session}
 	body, _ := json.Marshal(desktopclient.TrustedLoginRequest{Action: "create", ConnectionID: d.Generation})
 	w := request(gateway, "POST", "/api/client/trusted-login", gateway.origin, string(body), true)
-	if w.Code != http.StatusConflict || workload.account.view().Exists {
-		t.Fatalf("fresh profile bypassed registration: %d %s", w.Code, w.Body.String())
-	}
-	// An existing trusted workspace still resumes after upgrading.
-	base, err := os.UserConfigDir()
-	if runtime.GOOS == "windows" {
-		base = os.Getenv("LOCALAPPDATA")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = workload.account.trustedLogin("create", "", filepath.Join(base, "Cage", "trusted-local")); err != nil {
-		t.Fatal(err)
+	// Cloud Fair Cage：全新的电脑直接建免密码的本机工作区
+	if w.Code != http.StatusOK || !workload.account.view().Exists || !workload.account.view().TrustedLocal {
+		t.Fatalf("fresh profile did not get a trusted workspace: %d %s", w.Code, w.Body.String())
 	}
 	read := gatewayRequest(gateway, "/api/account", d.Generation)
 	var view accountView
@@ -358,5 +347,40 @@ func TestLegacyPasswordlessWorkspaceReturnsActionableMobileState(t *testing.T) {
 	got = phoneRequestForTest(t, s, "GET", "/api/mobile/cli/projects", "", proof)
 	if got.Code != http.StatusLocked || got.Header().Get("X-Cage-Recovery") != "" || !strings.Contains(got.Body.String(), "Cage 已锁定") {
 		t.Fatalf("expected normal locked response, got %d header=%q body=%q", got.Code, got.Header().Get("X-Cage-Recovery"), got.Body.String())
+	}
+}
+
+// Cloud Fair Cage：平台连接器在应用还没打开时，用不带账密的 account.create 建免密码的本机工作区
+func TestAccountCreateWithoutPasswordMakesTrustedWorkspace(t *testing.T) {
+	for _, env := range []string{"LOCALAPPDATA", "XDG_CONFIG_HOME", "HOME"} {
+		t.Setenv(env, t.TempDir())
+	}
+	s := testServer(t)
+	a, err := loadLocalAccount(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.lock()
+	s.account = a
+	w := request(s, "POST", "/api/account/create", s.origin, `{}`, true)
+	if w.Code != 200 || !a.view().Exists || !a.view().TrustedLocal {
+		t.Fatalf("empty create did not make a trusted workspace: %d %s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "recovery_key") {
+		t.Fatal("trusted workspace returned a recovery key")
+	}
+	// 已有账户时不能再建
+	if w = request(s, "POST", "/api/account/create", s.origin, `{}`, true); w.Code == 200 {
+		t.Fatal("second create succeeded")
+	}
+	// 只给一半账密仍按原来的密码账户校验
+	b, err := loadLocalAccount(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.lock()
+	s.account = b
+	if w = request(s, "POST", "/api/account/create", s.origin, `{"password":"x"}`, true); w.Code == 200 || b.view().TrustedLocal {
+		t.Fatalf("partial credentials made a trusted workspace: %d", w.Code)
 	}
 }

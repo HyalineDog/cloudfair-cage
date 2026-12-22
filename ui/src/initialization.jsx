@@ -311,6 +311,11 @@ function Initialization({ initial, onComplete }) {
             </>}
           </>}
           {step === "proxy" && <>
+            {/* Cloud Fair Cage：线路由平台自动下发，用户不用自己找节点 */}
+            <section className="initialization-notice" aria-label="Cloud Fair 线路">
+              <h2>使用 Cloud Fair 线路</h2>
+              <p>打开 https://cloudfair.stream ，在对话里选择“本地电脑”并发送一条消息，平台连接器会自动导入并应用 Cloud Fair 线路，再继续安装。无需自己准备代理节点。</p>
+            </section>
             <ProxySettings initializing status={status} onConfirm={confirm} onDirty={setProxyDirty} onSetupState={setProxySetupState} onApplied={async () => { setProxy(await api("/proxy")); pollNow.current?.(); }} />
             <InitializationDNS proxy={proxy} busy={busy} defaultOpen={dnsOpen || dnsFailed} focusNonce={dnsFocusNonce} onDirty={setDnsDirty} onSaved={() => pollNow.current?.()} apiClient={setupApi} />
           </>}
