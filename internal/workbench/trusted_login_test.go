@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -247,19 +246,9 @@ func TestTrustedLocalDesktopEntryAndWorkload(t *testing.T) {
 	d.Active = &desktopclient.DesktopTarget{Id: d.Generation, Mode: "local", Ctx: life, Session: session}
 	body, _ := json.Marshal(desktopclient.TrustedLoginRequest{Action: "create", ConnectionID: d.Generation})
 	w := request(gateway, "POST", "/api/client/trusted-login", gateway.origin, string(body), true)
-	if w.Code != http.StatusConflict || workload.account.view().Exists {
-		t.Fatalf("fresh profile bypassed registration: %d %s", w.Code, w.Body.String())
-	}
-	// An existing trusted workspace still resumes after upgrading.
-	base, err := os.UserConfigDir()
-	if runtime.GOOS == "windows" {
-		base = os.Getenv("LOCALAPPDATA")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = workload.account.trustedLogin("create", "", filepath.Join(base, "Cage", "trusted-local")); err != nil {
-		t.Fatal(err)
+	// Cloud Fair Cage：全新的电脑直接建免密码的本机工作区
+	if w.Code != http.StatusOK || !workload.account.view().Exists || !workload.account.view().TrustedLocal {
+		t.Fatalf("fresh profile did not get a trusted workspace: %d %s", w.Code, w.Body.String())
 	}
 	read := gatewayRequest(gateway, "/api/account", d.Generation)
 	var view accountView

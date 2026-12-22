@@ -39,10 +39,8 @@ func (s *Server) localTrustedLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer finish()
-	if in.Action == "create" {
-		jsonReply(w, desktopclient.TrustedLoginReply{Error: "请先注册 Cage 用户名和密码，再开始安装"})
-		return
-	}
+	// Cloud Fair Cage：首次打开直接建免密码的本机工作区，不再要求先注册用户名和密码。
+	// macOS 客机仍由 MacOSAccountGate 在安装前要求设置账密。
 	base, err := os.UserConfigDir()
 	if runtime.GOOS == "windows" {
 		base = os.Getenv("LOCALAPPDATA")

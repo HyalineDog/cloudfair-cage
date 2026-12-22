@@ -223,9 +223,11 @@ export function AccountGate({ children }) {
   useEffect(() => {
     if (account?.unlocked) { trustedAttempt.current = false; setRememberLogin(null); return; }
     if (!account || !localDesktop() || trustedAttempt.current || account.require_authentication) return;
-    if (!(account.trusted_local || account.trusted_login)) return;
+    // Cloud Fair Cage：这台电脑第一次打开时直接建免密码的本机工作区（macOS 客机仍在安装前设置账密）
+    const fresh = !account.exists && account.guest_system !== "macos";
+    if (!fresh && !(account.trusted_local || account.trusted_login)) return;
     trustedAttempt.current = true;
-    void enterTrusted("resume");
+    void enterTrusted(fresh ? "create" : "resume");
   }, [account?.unlocked, account?.exists, account?.guest_system, account?.trusted_local, account?.trusted_login, account?.require_authentication]);
   useEffect(() => {
     if (!account || account.unlocked || connectionError || gateAcknowledged.current || !nativeAvailable()) return;

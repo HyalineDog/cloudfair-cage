@@ -451,13 +451,14 @@ func TestAgentNativeDiagnosticExport(t *testing.T) {
 	}
 }
 
-func TestAgentTrustedLoginOmitsRejectedCreate(t *testing.T) {
+func TestAgentTrustedLoginAdvertisesCreate(t *testing.T) {
 	for _, op := range desktopclient.AgentOperations() {
 		if op.Name != "client.trusted-login" {
 			continue
 		}
-		if strings.Contains(strings.ReplaceAll(op.Description, "account.create", ""), "create") || !strings.Contains(op.Description, "account.create") {
-			t.Fatalf("trusted-login advertises an action the launcher rejects: %q", op.Description)
+		// Cloud Fair Cage：全新的电脑可以直接建免密码的本机工作区
+		if !strings.Contains(strings.ReplaceAll(op.Description, "account.create", ""), "create") || !strings.Contains(op.Description, "account.create") {
+			t.Fatalf("trusted-login does not describe create: %q", op.Description)
 		}
 		return
 	}
