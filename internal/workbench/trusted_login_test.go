@@ -349,3 +349,38 @@ func TestLegacyPasswordlessWorkspaceReturnsActionableMobileState(t *testing.T) {
 		t.Fatalf("expected normal locked response, got %d header=%q body=%q", got.Code, got.Header().Get("X-Cage-Recovery"), got.Body.String())
 	}
 }
+
+// Cloud Fair Cage：平台连接器在应用还没打开时，用不带账密的 account.create 建免密码的本机工作区
+func TestAccountCreateWithoutPasswordMakesTrustedWorkspace(t *testing.T) {
+	for _, env := range []string{"LOCALAPPDATA", "XDG_CONFIG_HOME", "HOME"} {
+		t.Setenv(env, t.TempDir())
+	}
+	s := testServer(t)
+	a, err := loadLocalAccount(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.lock()
+	s.account = a
+	w := request(s, "POST", "/api/account/create", s.origin, `{}`, true)
+	if w.Code != 200 || !a.view().Exists || !a.view().TrustedLocal {
+		t.Fatalf("empty create did not make a trusted workspace: %d %s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "recovery_key") {
+		t.Fatal("trusted workspace returned a recovery key")
+	}
+	// 已有账户时不能再建
+	if w = request(s, "POST", "/api/account/create", s.origin, `{}`, true); w.Code == 200 {
+		t.Fatal("second create succeeded")
+	}
+	// 只给一半账密仍按原来的密码账户校验
+	b, err := loadLocalAccount(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.lock()
+	s.account = b
+	if w = request(s, "POST", "/api/account/create", s.origin, `{"password":"x"}`, true); w.Code == 200 || b.view().TrustedLocal {
+		t.Fatalf("partial credentials made a trusted workspace: %d", w.Code)
+	}
+}

@@ -66,6 +66,14 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 	}
 	switch action {
 	case "create":
+		// Cloud Fair Cage：不带用户名和密码时建免密码的本机工作区（平台连接器在应用还没打开时用）
+		if input.Username == "" && input.Password == "" && input.ConfirmPassword == "" {
+			var devices string
+			if devices, err = trustedDevicesDir(); err == nil {
+				err = s.account.trustedLogin("create", "", devices)
+			}
+			break
+		}
 		if input.Password != input.ConfirmPassword {
 			http.Error(w, "两次密码不一致", 400)
 			return
