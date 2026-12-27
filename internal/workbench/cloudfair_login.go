@@ -62,6 +62,9 @@ type cloudFairState struct {
 	// applied remembers that the drop-in was written since this controller
 	// started, so status reads do not write into the guest every time.
 	applied bool
+	// lineNote says why the Cloud Fair line was removed (cloudfair_line.go).
+	lineNote  string
+	lineStart sync.Once
 }
 
 var cloudFairHTTP = &http.Client{Timeout: 20 * time.Second}
@@ -154,7 +157,7 @@ func (s *Server) cloudFairStatus(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.loadCloudFair()
 	st := &s.cloudFair
 	st.mu.Lock()
-	pending, lastErr, applied := st.pending, st.err, st.applied
+	pending, lastErr, applied, lineNote := st.pending, st.err, st.applied, st.lineNote
 	st.mu.Unlock()
 	if ok && !applied && s.vmRunning() {
 		// A recreated or newly started guest gets the drop-in again.
@@ -165,7 +168,7 @@ func (s *Server) cloudFairStatus(w http.ResponseWriter, r *http.Request) {
 			applied = true
 		}
 	}
-	view := map[string]any{"logged_in": ok, "applied": ok && applied, "error": lastErr}
+	view := map[string]any{"logged_in": ok, "applied": ok && applied, "error": lastErr, "line_note": lineNote}
 	if ok {
 		view["account"] = c.Account
 	}
@@ -251,6 +254,7 @@ func (s *Server) cloudFairPoll(ctx context.Context, pending *cloudFairPending, d
 		st.mu.Lock()
 		st.applied = applyErr == nil
 		st.mu.Unlock()
+		s.queueCloudFairLine()
 		finish("")
 		return
 	}
@@ -272,12 +276,14 @@ func (s *Server) cloudFairLogout(w http.ResponseWriter, r *http.Request) {
 	if s.vmRunning() {
 		_ = s.applyCloudFair(r.Context(), nil)
 	}
+	s.queueCloudFairLine()
 	jsonReply(w, map[string]bool{"ok": true})
 }
 
 func (s *Server) registerCloudFair(mux interface {
 	HandleFunc(string, func(http.ResponseWriter, *http.Request))
 }) {
+	s.cloudFair.lineStart.Do(func() { go s.runCloudFairLine() })
 	mux.HandleFunc("GET /api/cloudfair", s.cloudFairStatus)
 	mux.HandleFunc("POST /api/cloudfair/login", s.cloudFairLogin)
 	mux.HandleFunc("POST /api/cloudfair/logout", s.cloudFairLogout)
