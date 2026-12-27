@@ -1,12 +1,15 @@
 package winguest
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/xml"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 func account() Account {
@@ -108,9 +111,16 @@ func TestMachineArgs(t *testing.T) {
 }
 
 func TestPowerShellCommandIsEncoded(t *testing.T) {
-	got := PowerShellCommand("$PSVersionTable")
-	// "$PSVersionTable" in UTF-16LE, Base64.
-	if got != "powershell -NoProfile -NonInteractive -EncodedCommand JABQAFMAVgBlAHIAcwBpAG8AbgBUAGEAYgBsAGUA" {
-		t.Fatal(got)
+	got := strings.TrimPrefix(PowerShellCommand("$PSVersionTable"), "powershell -NoProfile -NonInteractive -EncodedCommand ")
+	raw, err := base64.StdEncoding.DecodeString(got)
+	if err != nil || len(raw)%2 != 0 {
+		t.Fatal(got, err)
+	}
+	u := make([]uint16, len(raw)/2)
+	for i := range u {
+		u[i] = binary.LittleEndian.Uint16(raw[2*i:])
+	}
+	if s := string(utf16.Decode(u)); !strings.HasSuffix(s, "; $PSVersionTable") || !strings.Contains(s, "$ProgressPreference='SilentlyContinue'") {
+		t.Fatal(s)
 	}
 }

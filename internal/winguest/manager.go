@@ -602,6 +602,8 @@ func copyFile(src, dst string) error {
 // -Command; -EncodedCommand (Base64 of UTF-16LE) reaches the inner
 // PowerShell untouched.
 func PowerShellCommand(script string) string {
+	// Progress records reach SSH as CLIXML on stderr and garble the output.
+	script = "$ProgressPreference='SilentlyContinue'; " + script
 	u := utf16.Encode([]rune(script))
 	b := make([]byte, 2*len(u))
 	for i, c := range u {
