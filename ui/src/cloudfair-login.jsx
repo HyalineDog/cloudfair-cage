@@ -25,7 +25,8 @@ export function CloudFairLogin({ running }) {
   return <section className="cloudfair-login" aria-label="Cloud Fair 账号">
     <h3>Cloud Fair 账号</h3>
     {state.logged_in ? <>
-      <p>已用 Cloud Fair 账号 <strong>{state.account || ""}</strong> 登录。环境里的 Claude Code 直接使用这个账号，请求都经过 Cloud Fair，不需要再登录 Claude。</p>
+      <p>已用 Cloud Fair 账号 <strong>{state.account || ""}</strong> 登录。环境里的 Claude Code 直接使用这个账号，不需要再登录 Claude；虚拟机的全部上网流量都走这个账号的 Cloud Fair 线路，线路不可用时虚拟机断网，不会改走本机网络。</p>
+      {state.line_note && <p className="error-message">网络已关闭：{state.line_note}</p>}
       {!state.applied && <p className="footnote">{running ? "正在把登录信息写入环境…" : "环境启动后会自动生效。"}</p>}
       <button disabled={busy} onClick={() => act("/cloudfair/logout")}>退出登录</button>
     </> : state.pending ? <>
@@ -34,7 +35,7 @@ export function CloudFairLogin({ running }) {
       <p className="footnote">浏览器没有打开？请访问 <a href={state.pending.verify_url} target="_blank" rel="noopener noreferrer">{state.pending.verify_url}</a></p>
       <button disabled={busy} onClick={() => act("/cloudfair/logout")}>取消</button>
     </> : <>
-      <p>用 cloudfair.stream 的账号登录后，环境里的 Claude Code 可直接使用，用量按网站账号计费，不需要登录 Claude。</p>
+      <p>用 cloudfair.stream 的账号登录后，环境里的 Claude Code 可直接使用，用量按网站账号计费，不需要登录 Claude；虚拟机的上网流量也会走这个账号的 Cloud Fair 线路。</p>
       <button className="primary" disabled={busy} onClick={() => act("/cloudfair/login")}>用 Cloud Fair 账号登录</button>
     </>}
     {(error || state.error) && <p className="error-message">{error || state.error}</p>}
