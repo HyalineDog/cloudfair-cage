@@ -6,6 +6,8 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -21,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -513,7 +516,7 @@ func (m *Manager) Run(ctx context.Context, script string, stdin []byte) ([]byte,
 		}
 	}()
 	defer close(done)
-	return session.CombinedOutput("powershell -NoProfile -NonInteractive -Command " + strconv.Quote(script))
+	return session.CombinedOutput(PowerShellCommand(script))
 }
 
 func (m *Manager) waitReady(ctx context.Context, limit time.Duration) error {
@@ -592,4 +595,17 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	return out.Close()
+}
+
+// PowerShellCommand is the SSH command line that runs script. The guest's SSH
+// shell is PowerShell itself, which would expand $variables inside a quoted
+// -Command; -EncodedCommand (Base64 of UTF-16LE) reaches the inner
+// PowerShell untouched.
+func PowerShellCommand(script string) string {
+	u := utf16.Encode([]rune(script))
+	b := make([]byte, 2*len(u))
+	for i, c := range u {
+		binary.LittleEndian.PutUint16(b[2*i:], c)
+	}
+	return "powershell -NoProfile -NonInteractive -EncodedCommand " + base64.StdEncoding.EncodeToString(b)
 }

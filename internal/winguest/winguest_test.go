@@ -106,3 +106,11 @@ func TestMachineArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestPowerShellCommandIsEncoded(t *testing.T) {
+	got := PowerShellCommand("$PSVersionTable")
+	// "$PSVersionTable" in UTF-16LE, Base64.
+	if got != "powershell -NoProfile -NonInteractive -EncodedCommand JABQAFMAVgBlAHIAcwBpAG8AbgBUAGEAYgBsAGUA" {
+		t.Fatal(got)
+	}
+}

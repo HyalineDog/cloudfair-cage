@@ -162,7 +162,7 @@ func run(qemu, qemuImg, firmware, varsTpl, iso, openssh, work, accel string, mem
 			client.Close()
 			continue
 		}
-		out, err := session.CombinedOutput(`powershell -NoProfile -Command "$PSVersionTable.PSVersion.ToString(); (Get-CimInstance Win32_OperatingSystem).Caption; Test-Path 'C:\ProgramData\Cage\ready'"`)
+		out, err := session.CombinedOutput(winguest.PowerShellCommand(`$PSVersionTable.PSVersion.ToString(); (Get-CimInstance Win32_OperatingSystem).Caption; Test-Path 'C:\ProgramData\Cage\ready'`))
 		client.Close()
 		fmt.Printf("%s SSH answered after setup:\n%s\n", time.Since(start).Round(time.Second), out)
 		if err != nil {
