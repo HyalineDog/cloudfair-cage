@@ -123,7 +123,7 @@ func run(qemu, qemuImg, firmware, varsTpl, iso, openssh, work, accel string, mem
 	go func() { exited <- cmd.Wait() }()
 	defer func() { _ = cmd.Process.Kill() }()
 	start := time.Now()
-	go func() { _ = winguest.PressThroughBootPrompt(ctx, m.QMPPort, 60*time.Second) }()
+	go func() { _ = winguest.PressThroughBootPrompt(ctx, m.QMPPort, winguest.BootPromptWindow) }()
 	// A screenshot every three minutes shows where an install stalls.
 	shots := filepath.Join(work, "screens")
 	_ = os.MkdirAll(shots, 0o755)

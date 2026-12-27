@@ -402,7 +402,7 @@ func (m *Manager) Install(ctx context.Context, memoryMiB, cpus int, opts Install
 		return fail(err)
 	}
 	m.set(Status{Phase: PhaseInstalling, Message: "正在安装 Windows（约 30–60 分钟，期间会自动重启几次）"})
-	go func() { _ = PressThroughBootPrompt(ctx, m.qmpPort, 60*time.Second) }()
+	go func() { _ = PressThroughBootPrompt(ctx, m.qmpPort, BootPromptWindow) }()
 	if err := m.waitReady(ctx, 120*time.Minute); err != nil {
 		m.Stop(context.Background())
 		return fail(err)

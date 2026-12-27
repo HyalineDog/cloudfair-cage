@@ -102,6 +102,11 @@ func (q *QMP) Screendump(path string) error {
 	return err
 }
 
+// BootPromptWindow is how long Enter is tapped after the VM starts. It must
+// end before Windows Setup's window appears: there Enter presses the focused
+// Cancel button, and Setup stops at "Are you sure you want to quit?".
+const BootPromptWindow = 20 * time.Second
+
 // PressThroughBootPrompt keeps tapping Enter for a while after the VM starts:
 // UEFI booting from Microsoft's ISO waits for "Press any key to boot from CD
 // or DVD", and without a key the firmware skips the installer.
