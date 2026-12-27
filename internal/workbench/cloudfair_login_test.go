@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -68,7 +69,8 @@ func TestCloudFairLoginPairsAndSavesToken(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if info, err := os.Stat(s.cloudFairPath()); err != nil || info.Mode().Perm()&0o077 != 0 {
+	// Windows protects the file with an ACL (WritePrivate), not mode bits.
+	if info, err := os.Stat(s.cloudFairPath()); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
 		t.Fatalf("credential file must be private: %v %v", info.Mode(), err)
 	}
 	settings, _ := cloudFairSettings(cloudFairCredential{Token: "ccd_x", BaseURL: platform.URL + "/cage-api"})
