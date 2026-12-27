@@ -63,8 +63,8 @@ type cloudFairState struct {
 	// started, so status reads do not write into the guest every time.
 	applied bool
 	// lineNote says why the Cloud Fair line was removed (cloudfair_line.go).
-	lineNote  string
-	lineStart sync.Once
+	lineNote string
+	lineLoop bool
 }
 
 var cloudFairHTTP = &http.Client{Timeout: 20 * time.Second}
@@ -163,6 +163,15 @@ func (s *Server) cloudFairStatus(w http.ResponseWriter, r *http.Request) {
 			st.applied = true
 			st.mu.Unlock()
 			applied = true
+		}
+	}
+	if ok {
+		// After a restart the first status read starts the line check.
+		s.cloudFair.mu.Lock()
+		loop := s.cloudFair.lineLoop
+		s.cloudFair.mu.Unlock()
+		if !loop {
+			s.queueCloudFairLine()
 		}
 	}
 	view := map[string]any{"logged_in": ok, "applied": ok && applied, "error": lastErr, "line_note": lineNote}
@@ -280,7 +289,6 @@ func (s *Server) cloudFairLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) registerCloudFair(mux interface {
 	HandleFunc(string, func(http.ResponseWriter, *http.Request))
 }) {
-	s.cloudFair.lineStart.Do(func() { go s.runCloudFairLine() })
 	mux.HandleFunc("GET /api/cloudfair", s.cloudFairStatus)
 	mux.HandleFunc("POST /api/cloudfair/login", s.cloudFairLogin)
 	mux.HandleFunc("POST /api/cloudfair/logout", s.cloudFairLogout)

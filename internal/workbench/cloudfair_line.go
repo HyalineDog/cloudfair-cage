@@ -156,25 +156,50 @@ func (s *Server) setCloudFairLineNote(note string) {
 	s.cloudFair.mu.Unlock()
 }
 
-// queueCloudFairLine submits a line sync as a proxy job; a busy job queue is
-// retried by the next tick.
+// cloudFairLineNeeded reports whether there is anything to sync: a signed-in
+// account, or a Cloud Fair source left from one. A Cage that never signed in
+// is never touched.
+func (s *Server) cloudFairLineNeeded() bool {
+	if _, signedIn := s.loadCloudFair(); signedIn {
+		return true
+	}
+	p, err := managedproxy.Load(s.profile)
+	return err == nil && cloudFairSource(&p) != nil
+}
+
+// queueCloudFairLine submits a line sync as a proxy job and keeps the
+// periodic check running while it is needed; a busy job queue is retried by
+// the next tick.
 func (s *Server) queueCloudFairLine() {
-	if _, signedIn := s.loadCloudFair(); !signedIn {
-		if p, err := managedproxy.Load(s.profile); err != nil || cloudFairSource(&p) == nil {
-			return // nothing to add or remove: never touch a Cage that never signed in
-		}
+	if !s.cloudFairLineNeeded() {
+		return
 	}
 	_, _ = s.submitJobWithInitiatorTarget(desktopclient.JobInitiatorDesktop, "proxy", "", func() error {
 		ctx, cancel := context.WithTimeout(s.operationContext(), 2*time.Minute)
 		defer cancel()
 		return s.syncCloudFairLine(ctx)
 	})
+	s.ensureCloudFairLineLoop()
 }
 
-func (s *Server) runCloudFairLine() {
-	time.Sleep(5 * time.Second)
-	for {
-		s.queueCloudFairLine()
-		time.Sleep(cloudFairLineEvery)
+func (s *Server) ensureCloudFairLineLoop() {
+	st := &s.cloudFair
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.lineLoop || !s.cloudFairLineNeeded() {
+		return
 	}
+	st.lineLoop = true
+	go func() {
+		for {
+			time.Sleep(cloudFairLineEvery)
+			if !s.cloudFairLineNeeded() {
+				st.mu.Lock()
+				st.lineLoop = false
+				st.mu.Unlock()
+				return
+			}
+			s.queueCloudFairLine()
+		}
+	}()
 }
