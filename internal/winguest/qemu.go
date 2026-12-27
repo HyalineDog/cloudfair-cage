@@ -97,7 +97,7 @@ func (m Machine) Args() ([]string, error) {
 		"-drive", "if=pflash,format=raw,unit=1,file=" + m.Vars,
 		"-drive", "if=none,id=system,format=qcow2,discard=unmap,file=" + m.Disk,
 		"-device", "nvme,drive=system,serial=cage-system",
-		"-netdev", fmt.Sprintf("user,id=net0,hostfwd=tcp:127.0.0.1:%d-:22", m.SSHPort),
+		"-netdev", fmt.Sprintf("user,id=net0,restrict=on,hostfwd=tcp:127.0.0.1:%d-:22", m.SSHPort),
 		"-device", "e1000e,netdev=net0",
 		"-device", "qemu-xhci,id=xhci",
 		"-device", "usb-tablet,bus=xhci.0",

@@ -80,6 +80,8 @@ type Manager struct {
 	Dir   string
 	Tools Tools
 	HTTP  *http.Client
+	// Upstream is Cage's proxy; every guest connection goes through it.
+	Upstream Upstream
 
 	mu      sync.Mutex
 	status  Status
@@ -87,6 +89,28 @@ type Manager struct {
 	sshPort int
 	qmpPort int
 	signer  ssh.Signer
+	egress  context.CancelFunc
+}
+
+// startEgress opens the guest's only way out once SSH answers.
+func (m *Manager) startEgress() {
+	ctx, cancel := context.WithCancel(context.Background())
+	m.mu.Lock()
+	if m.egress != nil {
+		m.egress()
+	}
+	m.egress = cancel
+	m.mu.Unlock()
+	go m.runEgress(ctx)
+}
+
+func (m *Manager) stopEgress() {
+	m.mu.Lock()
+	if m.egress != nil {
+		m.egress()
+		m.egress = nil
+	}
+	m.mu.Unlock()
 }
 
 func (m *Manager) path(name string) string { return filepath.Join(m.Dir, name) }
@@ -366,6 +390,7 @@ func (m *Manager) Install(ctx context.Context, memoryMiB, cpus int) error {
 	}
 	// The configuration drive held the first-logon password; it is no longer needed.
 	_ = os.RemoveAll(config)
+	m.startEgress()
 	m.set(Status{Phase: PhaseRunning})
 	return nil
 }
@@ -396,6 +421,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.set(Status{Phase: PhaseFailed, Error: err.Error()})
 		return err
 	}
+	m.startEgress()
 	m.set(Status{Phase: PhaseRunning})
 	return nil
 }
@@ -405,6 +431,7 @@ func (m *Manager) Stop(ctx context.Context) {
 	m.mu.Lock()
 	cmd, port := m.cmd, m.qmpPort
 	m.mu.Unlock()
+	m.stopEgress()
 	if cmd == nil {
 		return
 	}

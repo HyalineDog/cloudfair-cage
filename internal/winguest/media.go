@@ -87,6 +87,18 @@ try {
   }
   Set-Service sshd -StartupType Automatic
   Start-Service sshd
+  # The guest has no network of its own (QEMU restrict=on): its only way out
+  # is the Cage proxy forwarded to 127.0.0.1:7890 over SSH.
+  $proxy = 'http://127.0.0.1:7890'
+  foreach ($name in 'HTTP_PROXY','HTTPS_PROXY','http_proxy','https_proxy') { [Environment]::SetEnvironmentVariable($name, $proxy, 'Machine') }
+  [Environment]::SetEnvironmentVariable('NO_PROXY', 'localhost,127.0.0.1', 'Machine')
+  netsh.exe winhttp set proxy proxy-server="127.0.0.1:7890" bypass-list="localhost;127.0.0.1" | Out-Null
+  $inet = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+  Set-ItemProperty -Path $inet -Name ProxyEnable -Value 1 -Type DWord
+  Set-ItemProperty -Path $inet -Name ProxyServer -Value '127.0.0.1:7890'
+  Set-ItemProperty -Path $inet -Name ProxyOverride -Value 'localhost;127.0.0.1;<local>'
+  # SSH sessions started from here on see the proxy variables.
+  Restart-Service sshd
   # A VM that sleeps or hibernates looks hung to the workbench.
   powercfg.exe /change standby-timeout-ac 0
   powercfg.exe /change monitor-timeout-ac 0

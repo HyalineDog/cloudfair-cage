@@ -16,6 +16,7 @@ import (
 
 	"github.com/lima-vm/lima/v2/pkg/limatype"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 	"github.com/Lee-xeo/Claude-Cage/internal/winguest"
 )
@@ -61,7 +62,7 @@ func windowsTools() (winguest.Tools, error) {
 func (s *Server) windowsGuest() *winguest.Manager {
 	st := &s.cfWindows
 	st.once.Do(func() {
-		st.manager = &winguest.Manager{Dir: filepath.Join(s.profile, "windows-guest")}
+		st.manager = &winguest.Manager{Dir: filepath.Join(s.profile, "windows-guest"), Upstream: s.windowsUpstream}
 	})
 	return st.manager
 }
@@ -173,4 +174,26 @@ func (s *Server) applyCloudFairWindows(ctx context.Context, c *cloudFairCredenti
 	if err := m.SetClaudeSettings(ctx, data); err != nil {
 		m.Note(err.Error())
 	}
+}
+
+// windowsUpstream is the only way out of the Windows guest: Cage's proxy, and
+// only while it carries this account's Cloud Fair line.
+func (s *Server) windowsUpstream() (string, error) {
+	if _, ok := s.loadCloudFair(); !ok {
+		return "", errors.New("请先在 Cage 里用 Cloud Fair 账号登录")
+	}
+	p, err := managedproxy.Load(s.profile)
+	if err != nil {
+		return "", err
+	}
+	src := cloudFairSource(&p)
+	if src == nil {
+		return "", errors.New("还没有拿到 Cloud Fair 线路")
+	}
+	for _, n := range src.Nodes {
+		if n.ID == p.Selected {
+			return p.Endpoint(), nil
+		}
+	}
+	return "", errors.New("当前没有使用 Cloud Fair 线路")
 }
