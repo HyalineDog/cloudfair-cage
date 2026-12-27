@@ -9,6 +9,7 @@ import { activeInterfaceLanguage, translate, useTranslation } from "./interface-
 import { localizeBackendMessage } from "./backend-message.mjs";
 import { AccountPrivacyToggle, accountCaption, useAccountPrivacy } from "./account-privacy";
 import { accountRedactor, showText } from "./account-privacy-state.mjs";
+import { CloudFairLogin } from "./cloudfair-login";
 import { isWindowVisible, subscribeWindowVisibility, useWindowVisibility } from "./window-visibility";
 
 // Ordinary reads never start an upstream usage query.
@@ -699,6 +700,7 @@ export function ClaudeAccountsPanel({ loginInBrowser, openDefaultDesktop, restor
     }
   };
   return <section className="claude-profiles" aria-label={tr("Claude 账号管理")}>
+    <CloudFairLogin running={running} />
     {destination && !store.hideNames && <Modal title={tr("登录原 Desktop")} onClose={() => setDesktopGuide(null)}
       footer={<>
         <button onClick={() => setDesktopGuide(null)}>{tr("稍后")}</button>
