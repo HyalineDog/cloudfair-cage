@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -27,6 +28,13 @@ import (
 // Enterprise (90-day evaluation, English, x64). Users who own a licence can
 // enter their key later; Cage never ships Windows itself.
 const DefaultISOURL = "https://go.microsoft.com/fwlink/?linkid=2289031&clcid=0x409&culture=en-us&country=us"
+
+// The Win32-OpenSSH package installed into the guest: the same release Cage
+// bundles for the host (packaging/windows/dependencies.json).
+const (
+	openSSHURL    = "https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/OpenSSH-Win64.zip"
+	openSSHSHA256 = "b67ff8becd203502190ec42ac7787c24c2cd3325ed7700485fe7a1c83d2a7957"
+)
 
 // Tools are the host programs and firmware the guest needs. On Windows they
 // come from the QEMU Cage bundles; on Linux and Intel Macs from the system.
@@ -56,6 +64,8 @@ type Status struct {
 	Progress int    `json:"progress,omitempty"` // download percent
 	Message  string `json:"message,omitempty"`
 	Error    string `json:"error,omitempty"`
+	// Installed is true once an install finished, whatever the phase.
+	Installed bool `json:"installed"`
 }
 
 type record struct {
@@ -99,13 +109,17 @@ func (m *Manager) save(r record) error {
 func (m *Manager) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.status.Phase == "" {
-		if r, ok := m.load(); ok && r.Installed {
-			return Status{Phase: PhaseStopped}
+	r, ok := m.load()
+	installed := ok && r.Installed
+	st := m.status
+	if st.Phase == "" {
+		st = Status{Phase: PhaseAbsent}
+		if installed {
+			st.Phase = PhaseStopped
 		}
-		return Status{Phase: PhaseAbsent}
 	}
-	return m.status
+	st.Installed = installed
+	return st
 }
 
 func (m *Manager) set(s Status) {
@@ -306,6 +320,11 @@ func (m *Manager) Install(ctx context.Context, memoryMiB, cpus int) error {
 		AuthorizedKey: string(bytes.TrimSpace(ssh.MarshalAuthorizedKey(signer.PublicKey()))),
 		OpenSSHZip:    m.Tools.OpenSSHZip,
 	}
+	if media.OpenSSHZip == "" {
+		if media.OpenSSHZip, err = m.fetchOpenSSH(ctx); err != nil {
+			return fail(err)
+		}
+	}
 	if err := media.Write(config); err != nil {
 		return fail(err)
 	}
@@ -458,6 +477,40 @@ func (m *Manager) waitReady(ctx context.Context, limit time.Duration) error {
 		}
 	}
 	return errors.New("等待 Windows 就绪超时")
+}
+
+// fetchOpenSSH downloads the pinned OpenSSH package and checks its digest.
+func (m *Manager) fetchOpenSSH(ctx context.Context) (string, error) {
+	file := m.path("OpenSSH-Win64.zip")
+	if data, err := os.ReadFile(file); err == nil && sha256Hex(data) == openSSHSHA256 {
+		return file, nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, openSSHURL, nil)
+	if err != nil {
+		return "", err
+	}
+	client := m.HTTP
+	if client == nil {
+		client = http.DefaultClient
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("下载 OpenSSH 失败：%w", err)
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+	if err != nil || res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("下载 OpenSSH 失败：HTTP %d %v", res.StatusCode, err)
+	}
+	if sha256Hex(data) != openSSHSHA256 {
+		return "", errors.New("OpenSSH 安装包校验失败")
+	}
+	return file, os.WriteFile(file, data, 0o600)
+}
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 func tail(b []byte, n int) []byte {

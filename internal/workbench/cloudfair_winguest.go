@@ -1,0 +1,135 @@
+package workbench
+
+// Cloud Fair: a Windows 11 guest next to the Debian environment. It runs on
+// QEMU with the host's accelerator (WHPX on every Windows edition, KVM on
+// Linux, HVF on Intel Macs); internal/winguest does the work.
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/lima-vm/lima/v2/pkg/limatype"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/vm"
+	"github.com/Lee-xeo/Claude-Cage/internal/winguest"
+)
+
+type windowsGuestState struct {
+	once    sync.Once
+	manager *winguest.Manager
+	mu      sync.Mutex
+	busy    bool
+}
+
+// windowsTools finds QEMU, qemu-img and the UEFI firmware the same way Lima
+// does for the Debian guest, so the bundled QEMU on Windows is used.
+func windowsTools() (winguest.Tools, error) {
+	var t winguest.Tools
+	var err error
+	if t.QEMU, err = exec.LookPath("qemu-system-x86_64"); err != nil {
+		return t, errors.New("找不到 QEMU")
+	}
+	if t.QEMUImg, err = exec.LookPath("qemu-img"); err != nil {
+		return t, errors.New("找不到 qemu-img")
+	}
+	if t.Firmware, err = vm.UEFIFirmware(limatype.X8664); err != nil {
+		return t, errors.New("找不到 UEFI 固件")
+	}
+	dir, base := filepath.Dir(t.Firmware), filepath.Base(t.Firmware)
+	for _, name := range []string{
+		strings.Replace(base, "CODE", "VARS", 1),
+		strings.Replace(base, "code", "vars", 1),
+		"edk2-i386-vars.fd",
+	} {
+		candidate := filepath.Join(dir, name)
+		if name != base {
+			if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+				t.Vars = candidate
+				return t, nil
+			}
+		}
+	}
+	return t, errors.New("找不到 UEFI 变量模板")
+}
+
+func (s *Server) windowsGuest() *winguest.Manager {
+	st := &s.cfWindows
+	st.once.Do(func() {
+		st.manager = &winguest.Manager{Dir: filepath.Join(s.profile, "windows-guest")}
+	})
+	return st.manager
+}
+
+func (s *Server) windowsGuestStatus(w http.ResponseWriter, r *http.Request) {
+	view := map[string]any{"status": s.windowsGuest().Status()}
+	if err := winguest.Supported(); err != nil {
+		view["unsupported"] = err.Error()
+	}
+	jsonReply(w, view)
+}
+
+// windowsGuestAction runs install, start or stop in the background; the UI
+// polls the status.
+func (s *Server) windowsGuestAction(w http.ResponseWriter, r *http.Request) {
+	action := r.PathValue("action")
+	m := s.windowsGuest()
+	st := &s.cfWindows
+	st.mu.Lock()
+	if st.busy && action != "stop" {
+		st.mu.Unlock()
+		http.Error(w, "Windows 虚拟机正在处理上一个操作", http.StatusConflict)
+		return
+	}
+	st.mu.Unlock()
+	var run func(context.Context) error
+	switch action {
+	case "install":
+		if err := winguest.Supported(); err != nil {
+			requestError(w, err)
+			return
+		}
+		tools, err := windowsTools()
+		if err != nil {
+			requestError(w, err)
+			return
+		}
+		m.Tools = tools
+		run = func(ctx context.Context) error { return m.Install(ctx, 4096, 2) }
+	case "start":
+		tools, err := windowsTools()
+		if err != nil {
+			requestError(w, err)
+			return
+		}
+		m.Tools = tools
+		run = m.Start
+	case "stop":
+		go m.Stop(context.Background())
+		jsonReply(w, map[string]bool{"ok": true})
+		return
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	st.mu.Lock()
+	st.busy = true
+	st.mu.Unlock()
+	go func() {
+		defer func() { st.mu.Lock(); st.busy = false; st.mu.Unlock() }()
+		_ = run(context.Background())
+	}()
+	jsonReply(w, map[string]bool{"ok": true})
+}
+
+func (s *Server) registerCloudFairWindows(mux interface {
+	HandleFunc(string, func(http.ResponseWriter, *http.Request))
+}) {
+	mux.HandleFunc("GET /api/windows-guest", s.windowsGuestStatus)
+	mux.HandleFunc("POST /api/windows-guest/{action}", s.windowsGuestAction)
+}
