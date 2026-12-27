@@ -34,6 +34,8 @@ export function CloudFairWindows() {
   };
   const install = () => act("install", own ? { iso, product_key: key } : {});
   const lic = view?.license;
+  const [share, setShare] = useState(null);
+  const shareValue = share ?? view?.share ?? "";
   if (!view) return null;
   const s = view.status;
   return <section className="cloudfair-login" aria-label="Windows 虚拟机">
@@ -59,6 +61,11 @@ export function CloudFairWindows() {
       {s.phase === "running" && lic && (lic.evaluation
         ? <p className={lic.days_left <= 14 ? "error-message" : "footnote"}>Windows 评估版还剩 {lic.days_left} 天。到期后需要删除这个虚拟机，再用您自己的 Windows 11 镜像和授权重新安装。</p>
         : !lic.activated && <p className="error-message">Windows 尚未激活{lic.days_left ? `，还剩 ${lic.days_left} 天` : ""}。</p>)}
+      {(s.phase === "running" || s.phase === "stopped") && <div>
+        <p className="footnote">共享文件夹：电脑上的这个文件夹会出现在 Windows 虚拟机的 Z: 盘，PowerShell 打开时自动进入。</p>
+        <input placeholder="电脑上文件夹的完整路径，留空表示不共享" value={shareValue} onChange={(e) => setShare(e.target.value)} />
+        <button onClick={() => act("share", { dir: shareValue })}>保存共享文件夹</button>
+      </div>}
       {s.phase === "running" && <>
         <button className="primary" onClick={() => act("terminal")}>打开 PowerShell（输入 claude 启动 Claude Code）</button>
         <button onClick={() => act("stop")}>停止</button>

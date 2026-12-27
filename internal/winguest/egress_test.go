@@ -2,6 +2,7 @@ package winguest
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -139,5 +142,39 @@ func TestEgressThroughSOCKS5(t *testing.T) {
 	c.Close()
 	if err != nil || res.StatusCode != http.StatusBadGateway {
 		t.Fatalf("bad auth: %v %v", res, err)
+	}
+}
+
+func TestShareHandlerServesChosenFolder(t *testing.T) {
+	dir := t.TempDir()
+	m := &Manager{Dir: t.TempDir()}
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hi"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(shareHandler(m))
+	defer srv.Close()
+	if res, _ := http.Get(srv.URL + "/a.txt"); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("no share: %d", res.StatusCode)
+	}
+	if err := m.SetShare(context.Background(), dir); err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.Get(srv.URL + "/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	if string(body) != "hi" {
+		t.Fatalf("got %q", body)
+	}
+	req, _ := http.NewRequest("PUT", srv.URL+"/b.txt", strings.NewReader("new"))
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode >= 300 {
+		t.Fatalf("put: %v %v", res, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "b.txt")); string(b) != "new" {
+		t.Fatalf("written %q", b)
+	}
+	if err := m.SetShare(context.Background(), filepath.Join(dir, "missing")); err == nil {
+		t.Fatal("missing folder accepted")
 	}
 }

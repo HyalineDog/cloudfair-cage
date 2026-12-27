@@ -71,7 +71,7 @@ func (s *Server) windowsGuest() *winguest.Manager {
 
 func (s *Server) windowsGuestStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.windowsGuest().Status()
-	view := map[string]any{"status": st}
+	view := map[string]any{"status": st, "share": s.windowsGuest().Share()}
 	s.cfWindows.mu.Lock()
 	if st.Phase == winguest.PhaseRunning && s.cfWindows.license != nil {
 		view["license"] = *s.cfWindows.license
@@ -137,6 +137,20 @@ func (s *Server) windowsGuestAction(w http.ResponseWriter, r *http.Request) {
 		}
 		jsonReply(w, map[string]bool{"ok": true})
 		return
+	case "share":
+		var body struct {
+			Dir string `json:"dir"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body); err != nil {
+			requestError(w, errors.New("请求格式无效"))
+			return
+		}
+		if err := m.SetShare(r.Context(), strings.TrimSpace(body.Dir)); err != nil {
+			requestError(w, err)
+			return
+		}
+		jsonReply(w, map[string]bool{"ok": true})
+		return
 	case "remove":
 		run = func(ctx context.Context) error {
 			s.cfWindows.mu.Lock()
@@ -182,6 +196,9 @@ func (s *Server) windowsAfterBoot(ctx context.Context) {
 	}
 	if c, ok := s.loadCloudFair(); ok {
 		s.applyCloudFairWindows(ctx, &c)
+	}
+	if err := m.SetShare(ctx, m.Share()); err != nil {
+		m.Note(err.Error())
 	}
 	if l, err := m.License(ctx); err == nil {
 		s.cfWindows.mu.Lock()

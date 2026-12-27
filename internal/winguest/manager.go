@@ -74,6 +74,8 @@ type record struct {
 	User      string `json:"user"`
 	MemoryMiB int    `json:"memory_mib"`
 	CPUs      int    `json:"cpus"`
+	// Share is the host folder shared as drive Z:, "" for none.
+	Share string `json:"share,omitempty"`
 }
 
 // Manager owns one Windows guest under Dir.
@@ -103,6 +105,7 @@ func (m *Manager) startEgress() {
 	m.egress = cancel
 	m.mu.Unlock()
 	go m.runEgress(ctx)
+	go m.runShare(ctx)
 }
 
 func (m *Manager) stopEgress() {
