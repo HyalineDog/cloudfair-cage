@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -310,9 +311,18 @@ func (m *Manager) running() bool {
 	return m.cmd != nil
 }
 
+// InstallOptions picks the installation media. Without ISO, Cage downloads
+// Microsoft's 90-day Windows 11 Enterprise evaluation. An evaluation cannot be
+// activated with a product key later, so a user with a licence installs from
+// their own Windows 11 ISO and key; the key then selects the edition.
+type InstallOptions struct {
+	ISO        string
+	ProductKey string
+}
+
 // Install downloads Windows, installs it unattended and waits until the
 // guest answers over SSH. It runs for 30–60 minutes; Status reports progress.
-func (m *Manager) Install(ctx context.Context, memoryMiB, cpus int) error {
+func (m *Manager) Install(ctx context.Context, memoryMiB, cpus int, opts InstallOptions) error {
 	if err := Supported(); err != nil {
 		return err
 	}
@@ -326,10 +336,20 @@ func (m *Manager) Install(ctx context.Context, memoryMiB, cpus int) error {
 		m.set(Status{Phase: PhaseFailed, Error: err.Error()})
 		return err
 	}
-	m.set(Status{Phase: PhaseDownloading, Message: "正在从微软下载 Windows 11 评估版镜像"})
-	iso, err := m.download(ctx)
-	if err != nil {
-		return fail(err)
+	if (opts.ISO == "") != (opts.ProductKey == "") {
+		return fail(errors.New("使用自己的 Windows 授权时，请同时提供安装镜像和产品密钥"))
+	}
+	iso := opts.ISO
+	var err error
+	if iso != "" {
+		if info, err := os.Stat(iso); err != nil || !info.Mode().IsRegular() || info.Size() < 3<<30 {
+			return fail(errors.New("找不到有效的 Windows 11 安装镜像（.iso，至少 3 GB）"))
+		}
+	} else {
+		m.set(Status{Phase: PhaseDownloading, Message: "正在从微软下载 Windows 11 评估版镜像"})
+		if iso, err = m.download(ctx); err != nil {
+			return fail(err)
+		}
 	}
 	m.set(Status{Phase: PhaseInstalling, Message: "正在准备安装"})
 	signer, err := m.key()
@@ -347,7 +367,7 @@ func (m *Manager) Install(ctx context.Context, memoryMiB, cpus int) error {
 		return fail(err)
 	}
 	media := Media{
-		Account:       Account{User: r.User, Password: "Cg-" + hex.EncodeToString(pw), ComputerName: "CAGE-WIN", Locale: "en-US"},
+		Account:       Account{User: r.User, Password: "Cg-" + hex.EncodeToString(pw), ComputerName: "CAGE-WIN", Locale: "en-US", ProductKey: strings.ToUpper(strings.TrimSpace(opts.ProductKey))},
 		AuthorizedKey: string(bytes.TrimSpace(ssh.MarshalAuthorizedKey(signer.PublicKey()))),
 		OpenSSHZip:    m.Tools.OpenSSHZip,
 	}

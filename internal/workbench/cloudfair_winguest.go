@@ -6,6 +6,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -26,6 +27,7 @@ type windowsGuestState struct {
 	manager *winguest.Manager
 	mu      sync.Mutex
 	busy    bool
+	license *winguest.License
 }
 
 // windowsTools finds QEMU, qemu-img and the UEFI firmware the same way Lima
@@ -68,7 +70,13 @@ func (s *Server) windowsGuest() *winguest.Manager {
 }
 
 func (s *Server) windowsGuestStatus(w http.ResponseWriter, r *http.Request) {
-	view := map[string]any{"status": s.windowsGuest().Status()}
+	st := s.windowsGuest().Status()
+	view := map[string]any{"status": st}
+	s.cfWindows.mu.Lock()
+	if st.Phase == winguest.PhaseRunning && s.cfWindows.license != nil {
+		view["license"] = *s.cfWindows.license
+	}
+	s.cfWindows.mu.Unlock()
 	if err := winguest.Supported(); err != nil {
 		view["unsupported"] = err.Error()
 	}
@@ -101,7 +109,19 @@ func (s *Server) windowsGuestAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		m.Tools = tools
-		run = func(ctx context.Context) error { return m.Install(ctx, 4096, 2) }
+		var opts struct {
+			ISO        string `json:"iso"`
+			ProductKey string `json:"product_key"`
+		}
+		if r.ContentLength > 0 {
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&opts); err != nil {
+				requestError(w, errors.New("请求格式无效"))
+				return
+			}
+		}
+		run = func(ctx context.Context) error {
+			return m.Install(ctx, 4096, 2, winguest.InstallOptions{ISO: strings.TrimSpace(opts.ISO), ProductKey: opts.ProductKey})
+		}
 	case "start":
 		tools, err := windowsTools()
 		if err != nil {
@@ -117,6 +137,13 @@ func (s *Server) windowsGuestAction(w http.ResponseWriter, r *http.Request) {
 		}
 		jsonReply(w, map[string]bool{"ok": true})
 		return
+	case "remove":
+		run = func(ctx context.Context) error {
+			s.cfWindows.mu.Lock()
+			s.cfWindows.license = nil
+			s.cfWindows.mu.Unlock()
+			return m.Remove(ctx)
+		}
 	case "stop":
 		go m.Stop(context.Background())
 		jsonReply(w, map[string]bool{"ok": true})
@@ -130,7 +157,7 @@ func (s *Server) windowsGuestAction(w http.ResponseWriter, r *http.Request) {
 	st.mu.Unlock()
 	go func() {
 		defer func() { st.mu.Lock(); st.busy = false; st.mu.Unlock() }()
-		if run(context.Background()) == nil {
+		if run(context.Background()) == nil && action != "remove" {
 			s.windowsAfterBoot(context.Background())
 		}
 	}()
@@ -155,6 +182,11 @@ func (s *Server) windowsAfterBoot(ctx context.Context) {
 	}
 	if c, ok := s.loadCloudFair(); ok {
 		s.applyCloudFairWindows(ctx, &c)
+	}
+	if l, err := m.License(ctx); err == nil {
+		s.cfWindows.mu.Lock()
+		s.cfWindows.license = &l
+		s.cfWindows.mu.Unlock()
 	}
 	m.Note("")
 }

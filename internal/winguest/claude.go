@@ -113,3 +113,45 @@ func shellJoin(args []string) string {
 	}
 	return strings.Join(out, " ")
 }
+
+// License is the guest's Windows licence as the workbench shows it.
+type License struct {
+	Evaluation bool `json:"evaluation"`
+	Activated  bool `json:"activated"`
+	// DaysLeft is the evaluation or grace period left; 0 when activated.
+	DaysLeft int `json:"days_left"`
+}
+
+// License reads the Windows licence state from the guest.
+func (m *Manager) License(ctx context.Context) (License, error) {
+	script := `$p = Get-CimInstance SoftwareLicensingProduct -Filter "PartialProductKey IS NOT NULL" | Where-Object { $_.Name -like 'Windows*' } | Select-Object -First 1; ` +
+		`if (-not $p) { throw 'no licence' }; '{0}|{1}|{2}' -f $p.Description, $p.LicenseStatus, $p.GracePeriodRemaining`
+	out, err := m.Run(ctx, script, nil)
+	if err != nil {
+		return License{}, err
+	}
+	parts := strings.Split(strings.TrimSpace(string(out)), "|")
+	if len(parts) != 3 {
+		return License{}, errors.New("无法读取 Windows 授权状态")
+	}
+	status, _ := strconv.Atoi(parts[1])
+	minutes, _ := strconv.Atoi(parts[2])
+	l := License{Evaluation: strings.Contains(strings.ToLower(parts[0]), "timebased_eval") || strings.Contains(strings.ToLower(parts[0]), "eval"), Activated: status == 1}
+	if !l.Activated || l.Evaluation {
+		l.DaysLeft = (minutes + 1439) / 1440
+	}
+	return l, nil
+}
+
+// Remove stops the guest and deletes its disk, firmware variables and keys,
+// so a different Windows can be installed.
+func (m *Manager) Remove(ctx context.Context) error {
+	m.Stop(ctx)
+	if m.running() {
+		return errors.New("Windows 虚拟机还在运行，无法删除")
+	}
+	m.mu.Lock()
+	m.status, m.signer = Status{}, nil
+	m.mu.Unlock()
+	return os.RemoveAll(m.Dir)
+}

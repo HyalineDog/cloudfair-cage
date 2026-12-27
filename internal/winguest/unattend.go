@@ -110,7 +110,9 @@ var unattendTemplate = template.Must(template.New("autounattend").Parse(`<?xml v
       <ImageInstall>
         <OSImage>
           <InstallTo><DiskID>0</DiskID><PartitionID>3</PartitionID></InstallTo>
+          {{- if not .ProductKey}}
           <InstallFrom><MetaData wcm:action="add"><Key>/IMAGE/INDEX</Key><Value>1</Value></MetaData></InstallFrom>
+          {{- end}}
         </OSImage>
       </ImageInstall>
       <UserData>
