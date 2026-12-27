@@ -81,6 +81,9 @@ type Server struct {
 	profile, configPath, exe, origin, token, session string
 	// cloudFair is the Cloud Fair account login (cloudfair_login.go).
 	cloudFair cloudFairState
+	// cfWindows is the Cloud Fair Windows 11 guest (cloudfair_windows.go).
+	cfWindows windowsGuestState
+
 	mu                                               sync.Mutex
 	preferences                                      Preferences
 	jobs                                             jobManager
@@ -368,6 +371,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/environment/storage", s.environmentStorage)
 	mux.HandleFunc("POST /api/environment/storage/recover", s.recoverEnvironmentStorage)
 	s.registerCloudFair(mux)
+	s.registerCloudFairWindows(mux)
 	mux.HandleFunc("GET /api/environment/resources", s.resourceStatus)
 	mux.HandleFunc("POST /api/environment/resources", s.applyResources)
 	mux.HandleFunc("POST /api/environment/update", s.updateEnvironment)

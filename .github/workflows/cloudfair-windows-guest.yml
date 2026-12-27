@@ -1,0 +1,100 @@
+# Cloud Fair：Windows 11 虚拟机（QEMU）冒烟测试。在带 KVM 的 Linux 机器上从微软官方
+# 评估版 ISO 无人值守安装 Windows 11，等 OpenSSH 用生成的密钥连上，再跑一条 PowerShell。
+# 只在改动 Windows 虚拟机代码时运行；安装大约 30–60 分钟。
+name: Cloud Fair Windows guest
+on:
+  push:
+    branches: ['claude/windows-guest**']
+    paths:
+      - internal/winguest/**
+      - cmd/cage-winguest-smoke/**
+      - .github/workflows/cloudfair-windows-guest.yml
+  workflow_dispatch:
+    inputs:
+      iso_url:
+        description: Windows 11 Enterprise evaluation ISO (x64)
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: cloudfair-windows-guest-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # Microsoft Evaluation Center: Windows 11 Enterprise, 90-day evaluation, English (US), x64.
+  ISO_URL: ${{ inputs.iso_url || 'https://go.microsoft.com/fwlink/?linkid=2289031&clcid=0x409&culture=en-us&country=us' }}
+  OPENSSH_URL: https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/OpenSSH-Win64.zip
+  OPENSSH_SHA256: b67ff8becd203502190ec42ac7787c24c2cd3325ed7700485fe7a1c83d2a7957
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./internal/winguest/ && go vet ./internal/winguest/ ./cmd/cage-winguest-smoke/
+  install:
+    needs: unit
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Enable KVM and install QEMU
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils ovmf
+          ls -l /dev/kvm /usr/share/OVMF/
+      - name: Download Windows 11 evaluation ISO and OpenSSH
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /mnt/win && sudo chown "$USER" /mnt/win
+          curl -fL --retry 3 -o /mnt/win/win11.iso "$ISO_URL"
+          ls -l /mnt/win/win11.iso
+          curl -fL --retry 3 -o /mnt/win/OpenSSH-Win64.zip "$OPENSSH_URL"
+          echo "$OPENSSH_SHA256  /mnt/win/OpenSSH-Win64.zip" | sha256sum -c -
+      - name: Install Windows and connect over SSH
+        run: |
+          set -euo pipefail
+          mkdir -p /mnt/win/work
+          go run ./cmd/cage-winguest-smoke -iso /mnt/win/win11.iso -openssh-zip /mnt/win/OpenSSH-Win64.zip \
+            -work /mnt/win/work -accel kvm -memory 8192 -cpus 4 -timeout 130m
+      - name: Convert screenshots
+        if: always()
+        run: |
+          ls -la /mnt/win/work || true
+          sudo apt-get install -y -q netpbm >/dev/null || true
+          for f in /mnt/win/work/screens/*.ppm; do [ -e "$f" ] && pnmtopng "$f" > "${f%.ppm}.png" && rm "$f"; done || true
+      # Artifacts are served from a blob host some reviewers cannot reach;
+      # the screenshots also go to the ci-windows-screens branch.
+      - name: Publish screenshots to a branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          ls /mnt/win/work/screens/*.png >/dev/null 2>&1 || exit 0
+          d=$(mktemp -d); cp /mnt/win/work/screens/*.png "$d"/
+          cd "$d"; git init -q; git checkout -q -b ci-windows-screens
+          echo "run ${{ github.run_id }} ${{ github.sha }}" > README.txt
+          git add . ; git -c user.name=ci -c user.email=ci@localhost commit -qm "screens ${{ github.run_id }}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" ci-windows-screens
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-guest-screens
+          path: /mnt/win/work/screens/
+          if-no-files-found: ignore
