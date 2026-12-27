@@ -661,3 +661,8 @@
 .claude-rebind dd { margin: 0; font-weight: 600; }
 .claude-rebind small { display: block; font-weight: 400; }
 .claude-rebind .claude-profile-plan { margin-inline-start: 6px; }
+
+.cloudfair-login { border: 1px solid var(--line, rgba(127,127,127,.3)); border-radius: 10px; padding: 14px 16px; margin: 0 0 16px; }
+.cloudfair-login h3 { margin: 0 0 6px; font-size: 15px; }
+.cloudfair-login p { margin: 6px 0; }
+.cloudfair-code { font-size: 22px; font-weight: 600; letter-spacing: .12em; font-family: ui-monospace, monospace; }
