@@ -69,6 +69,16 @@ jobs:
           mkdir -p /mnt/win/work
           go run ./cmd/cage-winguest-smoke -iso /mnt/win/win11.iso -openssh-zip /mnt/win/OpenSSH-Win64.zip \
             -work /mnt/win/work -accel kvm -memory 8192 -cpus 4 -timeout 130m
-      - name: Keep the setup log on failure
-        if: failure()
-        run: ls -la /mnt/win/work || true
+      - name: Convert screenshots
+        if: always()
+        run: |
+          ls -la /mnt/win/work || true
+          sudo apt-get install -y -q netpbm >/dev/null || true
+          for f in /mnt/win/work/screens/*.ppm; do [ -e "$f" ] && pnmtopng "$f" > "${f%.ppm}.png" && rm "$f"; done || true
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-guest-screens
+          path: /mnt/win/work/screens/
+          if-no-files-found: ignore

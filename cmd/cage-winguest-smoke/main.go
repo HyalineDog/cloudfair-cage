@@ -124,6 +124,22 @@ func run(qemu, qemuImg, firmware, varsTpl, iso, openssh, work, accel string, mem
 	defer func() { _ = cmd.Process.Kill() }()
 	start := time.Now()
 	go func() { _ = winguest.PressThroughBootPrompt(ctx, m.QMPPort, 60*time.Second) }()
+	// A screenshot every five minutes shows where an install stalls.
+	shots := filepath.Join(work, "screens")
+	_ = os.MkdirAll(shots, 0o755)
+	go func() {
+		for i := 0; ; i++ {
+			if q, err := winguest.DialQMP(ctx, m.QMPPort); err == nil {
+				_ = q.Screendump(filepath.Join(shots, fmt.Sprintf("shot-%03d.ppm", i)))
+				q.Close()
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Minute):
+			}
+		}
+	}()
 
 	clientConfig := &ssh.ClientConfig{User: account.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 10 * time.Second}

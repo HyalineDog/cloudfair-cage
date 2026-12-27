@@ -96,9 +96,13 @@ func (m Machine) Args() ([]string, error) {
 		"-drive", "if=pflash,format=raw,unit=0,readonly=on,file=" + m.Firmware,
 		"-drive", "if=pflash,format=raw,unit=1,file=" + m.Vars,
 		"-drive", "if=none,id=system,format=qcow2,discard=unmap,file=" + m.Disk,
-		"-device", "nvme,drive=system,serial=cage-system",
+		// bootindex keeps the disk in OVMF's boot order: with only the CD
+		// numbered, the Windows Boot Manager entry was dropped after Setup's
+		// first reboot and the VM never booted from disk.
+		"-device", "nvme,drive=system,serial=cage-system,bootindex=1",
 		"-netdev", fmt.Sprintf("user,id=net0,restrict=on,hostfwd=tcp:127.0.0.1:%d-:22", m.SSHPort),
-		"-device", "e1000e,netdev=net0",
+		// No option ROM: a PXE attempt only delays every boot.
+		"-device", "e1000e,netdev=net0,romfile=",
 		"-device", "qemu-xhci,id=xhci",
 		"-device", "usb-tablet,bus=xhci.0",
 		"-rtc", "base=localtime,clock=host",

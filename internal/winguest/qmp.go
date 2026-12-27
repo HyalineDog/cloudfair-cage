@@ -96,6 +96,12 @@ func (q *QMP) Powerdown() error {
 	return err
 }
 
+// Screendump writes the screen to a PPM file on the host.
+func (q *QMP) Screendump(path string) error {
+	_, err := q.Execute("screendump", map[string]any{"filename": path})
+	return err
+}
+
 // PressThroughBootPrompt keeps tapping Enter for a while after the VM starts:
 // UEFI booting from Microsoft's ISO waits for "Press any key to boot from CD
 // or DVD", and without a key the firmware skips the installer.
