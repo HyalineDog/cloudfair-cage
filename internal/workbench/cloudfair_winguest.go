@@ -109,6 +109,13 @@ func (s *Server) windowsGuestAction(w http.ResponseWriter, r *http.Request) {
 		}
 		m.Tools = tools
 		run = m.Start
+	case "terminal":
+		if err := m.OpenTerminal(); err != nil {
+			requestError(w, err)
+			return
+		}
+		jsonReply(w, map[string]bool{"ok": true})
+		return
 	case "stop":
 		go m.Stop(context.Background())
 		jsonReply(w, map[string]bool{"ok": true})
@@ -122,7 +129,9 @@ func (s *Server) windowsGuestAction(w http.ResponseWriter, r *http.Request) {
 	st.mu.Unlock()
 	go func() {
 		defer func() { st.mu.Lock(); st.busy = false; st.mu.Unlock() }()
-		_ = run(context.Background())
+		if run(context.Background()) == nil {
+			s.windowsAfterBoot(context.Background())
+		}
 	}()
 	jsonReply(w, map[string]bool{"ok": true})
 }
@@ -132,4 +141,36 @@ func (s *Server) registerCloudFairWindows(mux interface {
 }) {
 	mux.HandleFunc("GET /api/windows-guest", s.windowsGuestStatus)
 	mux.HandleFunc("POST /api/windows-guest/{action}", s.windowsGuestAction)
+}
+
+// windowsAfterBoot installs Claude Code in the guest if needed and applies the
+// Cloud Fair sign-in. Failures show in the status message; the guest stays up.
+func (s *Server) windowsAfterBoot(ctx context.Context) {
+	m := s.windowsGuest()
+	m.Note("正在检查 Claude Code…")
+	if err := m.EnsureClaudeCode(ctx); err != nil {
+		m.Note(err.Error())
+		return
+	}
+	if c, ok := s.loadCloudFair(); ok {
+		s.applyCloudFairWindows(ctx, &c)
+	}
+	m.Note("")
+}
+
+func (s *Server) applyCloudFairWindows(ctx context.Context, c *cloudFairCredential) {
+	m := s.windowsGuest()
+	if m.Status().Phase != winguest.PhaseRunning {
+		return
+	}
+	var data []byte
+	if c != nil {
+		var err error
+		if data, err = cloudFairSettings(*c); err != nil {
+			return
+		}
+	}
+	if err := m.SetClaudeSettings(ctx, data); err != nil {
+		m.Note(err.Error())
+	}
 }

@@ -122,6 +122,13 @@ func (m *Manager) Status() Status {
 	return st
 }
 
+// Note replaces the status message without changing the phase.
+func (m *Manager) Note(message string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.status.Message = message
+}
+
 func (m *Manager) set(s Status) {
 	m.mu.Lock()
 	m.status = s

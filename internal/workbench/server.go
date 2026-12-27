@@ -83,6 +83,7 @@ type Server struct {
 	cloudFair cloudFairState
 	// cfWindows is the Cloud Fair Windows 11 guest (cloudfair_windows.go).
 	cfWindows windowsGuestState
+
 	mu                                               sync.Mutex
 	preferences                                      Preferences
 	jobs                                             jobManager

@@ -97,6 +97,9 @@ func cloudFairSettings(c cloudFairCredential) ([]byte, error) {
 
 // applyCloudFair writes (or, with no credential, removes) the guest drop-in.
 func (s *Server) applyCloudFair(ctx context.Context, c *cloudFairCredential) error {
+	// The Windows guest gets the same settings when it is running; it is
+	// configured again on every start.
+	s.applyCloudFairWindows(ctx, c)
 	if !s.vmRunning() {
 		return errors.New("环境未运行")
 	}
