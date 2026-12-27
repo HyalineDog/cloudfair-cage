@@ -38,6 +38,8 @@ jobs:
       - run: go test ./internal/winguest/ && go vet ./internal/winguest/ ./cmd/cage-winguest-smoke/
   install:
     needs: unit
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -75,6 +77,20 @@ jobs:
           ls -la /mnt/win/work || true
           sudo apt-get install -y -q netpbm >/dev/null || true
           for f in /mnt/win/work/screens/*.ppm; do [ -e "$f" ] && pnmtopng "$f" > "${f%.ppm}.png" && rm "$f"; done || true
+      # Artifacts are served from a blob host some reviewers cannot reach;
+      # the screenshots also go to the ci-windows-screens branch.
+      - name: Publish screenshots to a branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          ls /mnt/win/work/screens/*.png >/dev/null 2>&1 || exit 0
+          d=$(mktemp -d); cp /mnt/win/work/screens/*.png "$d"/
+          cd "$d"; git init -q; git checkout -q -b ci-windows-screens
+          echo "run ${{ github.run_id }} ${{ github.sha }}" > README.txt
+          git add . ; git -c user.name=ci -c user.email=ci@localhost commit -qm "screens ${{ github.run_id }}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" ci-windows-screens
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

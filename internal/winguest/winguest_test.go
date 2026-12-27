@@ -77,7 +77,7 @@ func TestMachineArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(args, " ")
-	for _, want := range []string{"q35,accel=whpx", "-cpu max", "nvme,drive=system", "e1000e", "hostfwd=tcp:127.0.0.1:2222-:22", "tcp:127.0.0.1:4444,server=on,wait=off", "readonly=on,file=/fw/code.fd"} {
+	for _, want := range []string{"q35,accel=whpx", "-cpu max,-vmx,-svm", "nvme,drive=system", "e1000e", "hostfwd=tcp:127.0.0.1:2222-:22", "tcp:127.0.0.1:4444,server=on,wait=off", "readonly=on,file=/fw/code.fd"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing %q in %s", want, joined)
 		}
@@ -93,7 +93,7 @@ func TestMachineArgs(t *testing.T) {
 	}
 	m.Accel = "kvm"
 	args, _ = m.Args()
-	if !strings.Contains(strings.Join(args, " "), "-cpu host") {
+	if !strings.Contains(strings.Join(args, " "), "-cpu host,-vmx,-svm") {
 		t.Error("KVM uses the host CPU model")
 	}
 	for _, bad := range []Machine{

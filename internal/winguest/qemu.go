@@ -82,10 +82,13 @@ func (m Machine) Args() ([]string, error) {
 	if accel == "" {
 		accel = HostAccel()
 	}
-	cpu := "host"
+	// Hiding VT-x/AMD-V keeps Windows 11 from turning on VBS, which starts
+	// Hyper-V inside the guest: nested that way the installed system hung on
+	// its first boot from disk. The Hyper-V enlightenments make Windows run
+	// well on KVM; WHPX does not offer -cpu host, max exposes what it supports.
+	cpu := "host,-vmx,-svm,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time"
 	if accel == "whpx" || accel == "tcg" {
-		// WHPX does not offer -cpu host; max exposes what it supports.
-		cpu = "max"
+		cpu = "max,-vmx,-svm"
 	}
 	args := []string{
 		"-name", "cage-windows",

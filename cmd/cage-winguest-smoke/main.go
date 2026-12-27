@@ -124,7 +124,7 @@ func run(qemu, qemuImg, firmware, varsTpl, iso, openssh, work, accel string, mem
 	defer func() { _ = cmd.Process.Kill() }()
 	start := time.Now()
 	go func() { _ = winguest.PressThroughBootPrompt(ctx, m.QMPPort, 60*time.Second) }()
-	// A screenshot every five minutes shows where an install stalls.
+	// A screenshot every three minutes shows where an install stalls.
 	shots := filepath.Join(work, "screens")
 	_ = os.MkdirAll(shots, 0o755)
 	go func() {
@@ -136,7 +136,7 @@ func run(qemu, qemuImg, firmware, varsTpl, iso, openssh, work, accel string, mem
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(5 * time.Minute):
+			case <-time.After(3 * time.Minute):
 			}
 		}
 	}()
